@@ -20,7 +20,13 @@ jobs:
           persist-credentials: false
       - name: Show Swift toolchain
         run: swift --version
+      - name: Prepare the pinned Mermaid runtime
+        run: bash scripts/prepare-mermaid.sh
       - name: Run the Swift test suite
         run: swift test --disable-automatic-resolution
-      - name: Build the release executable
-        run: swift build --configuration release --disable-automatic-resolution
+      - name: Build and verify the universal application bundle
+        run: |
+          ../scripts/release-build.sh --unsigned-public-beta --skip-archive
+          lipo -verify_arch arm64 x86_64 build/ViewMD.app/Contents/MacOS/ViewMD
+          codesign --verify --strict build/ViewMD.app
+          test -s build/ViewMD.app/Contents/Resources/ThirdParty/licenses/Mermaid.txt

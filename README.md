@@ -30,7 +30,7 @@ ViewMD closes the gap between raw AI output and a presentable document.
 - Exports PDF using the same basename as the source file.
 - Defaults export beside the source Markdown file.
 - Confirms before replacing an existing PDF.
-- Renders Markdown locally. Embedded images load from the document folder or use inline raster data. Web and email links open after a click.
+- Renders Markdown locally. Embedded image references can use relative paths or inline raster data. Web and email links open after a click.
 
 ## Availability
 
@@ -74,17 +74,17 @@ Requirements:
 For technical users, building locally is the cleaner trust path.
 
 ```bash
-cd ViewMD
-swift build
-cd ..
-./scripts/release-build.sh --unsigned-public-beta
+git clone https://github.com/cdraarsh/viewmd.git
+cd viewmd
+./scripts/release-build.sh --unsigned-public-beta --skip-archive
 ```
 
 Optional developer check:
 
 ```bash
 cd ViewMD
-swift test
+bash scripts/prepare-mermaid.sh
+swift test --disable-automatic-resolution
 ```
 
 `swift test` requires the full Xcode.app toolchain because the tests use XCTest. It can fail with standalone Command Line Tools even when `swift build` succeeds.
@@ -96,8 +96,9 @@ cd ViewMD
 ./build-app.sh --unsigned-public-beta
 ```
 
-The app bundle is created at `ViewMD/build/ViewMD.app`; the unsigned release zip and checksum are created under `ViewMD/build/dist/`.
+Open `ViewMD/build/ViewMD.app` from Finder. To create a local archive and checksum under `ViewMD/build/dist/`, omit `--skip-archive`. The build script downloads Mermaid from npm at a pinned version and verifies checksums. The installed app uses the bundled runtime.
 
 ## Project Docs
 
+- [Third-party notices](third-party/README.md)
 - [Draft release notes](docs/RELEASE_NOTES_v1.0.0.md)

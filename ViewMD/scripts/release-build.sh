@@ -92,6 +92,8 @@ zip_name="$APP_NAME-$version-$zip_suffix.zip"
 zip_path="$dist_dir/$zip_name"
 checksum_path="$dist_dir/$zip_name.sha256"
 
+bash "$SCRIPT_DIR/prepare-mermaid.sh"
+
 echo "Building $APP_NAME $version ($build_number) for $ARM_TRIPLE..."
 swift build -c release --triple "$ARM_TRIPLE" --product "$APP_NAME"
 
@@ -117,6 +119,7 @@ lipo -create "$arm_binary" "$intel_binary" -output "$macos_dir/$APP_NAME"
 chmod 755 "$macos_dir/$APP_NAME"
 
 cp "Info.plist" "$contents_dir/Info.plist"
+cp -R "$PROJECT_DIR/../third-party" "$resources_dir/ThirdParty"
 
 if [[ -f "AppIcon.icns" ]]; then
     cp "AppIcon.icns" "$resources_dir/AppIcon.icns"

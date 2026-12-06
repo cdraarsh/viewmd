@@ -20,3 +20,6 @@ second-test.md
 .serena/
 .codex-plugins/
 outputs/
+
+# Checksum-verified Mermaid runtime prepared at build time
+ViewMD/Sources/ViewMD/Resources/mermaid.min.js
