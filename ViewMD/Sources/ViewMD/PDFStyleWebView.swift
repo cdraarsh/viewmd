@@ -33,13 +33,29 @@ struct PDFStyleWebView: NSViewRepresentable {
 
     class Coordinator: NSObject, WKNavigationDelegate {
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            if navigationAction.navigationType == .linkActivated,
-               let url = navigationAction.request.url {
-                NSWorkspace.shared.open(url)
-                decisionHandler(.cancel)
-            } else {
+            guard navigationAction.navigationType == .linkActivated else {
                 decisionHandler(.allow)
+                return
             }
+            guard let url = navigationAction.request.url else {
+                decisionHandler(.cancel)
+                return
+            }
+            if url.fragment != nil,
+               var destination = URLComponents(url: url, resolvingAgainstBaseURL: true),
+               let currentURL = webView.url,
+               var current = URLComponents(url: currentURL, resolvingAgainstBaseURL: true) {
+                destination.fragment = nil
+                current.fragment = nil
+                if destination == current {
+                    decisionHandler(.allow)
+                    return
+                }
+            }
+            if let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) {
+                NSWorkspace.shared.open(url)
+            }
+            decisionHandler(.cancel)
         }
     }
 }

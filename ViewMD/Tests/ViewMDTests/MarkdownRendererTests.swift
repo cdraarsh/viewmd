@@ -393,7 +393,32 @@ final class MarkdownRendererTests: XCTestCase {
     func testOnEventHandlerRemoved() {
         let md = "<div onmouseover=\"alert(1)\">hover</div>"
         let html = renderer.render(md)
-        XCTAssertFalse(html.contains("onmouseover"))
+        XCTAssertFalse(html.contains("<div onmouseover"))
+        XCTAssertTrue(html.contains("&lt;div"))
+    }
+
+    func testImagesLoadOnlyFromDocumentFolderOrInlineRasterData() {
+        XCTAssertTrue(renderer.render("![local](assets/photo.png)").contains("src=\"assets/photo.png\""))
+        XCTAssertTrue(renderer.render("![inline](data:image/png;base64,AAAA)").contains("data:image/png"))
+        for source in ["https://example.com/image.png", "//example.com/image.png", "../private.png", "%2e%2e/private.png", "/tmp/private.png", "data:image/svg+xml;base64,AAAA"] {
+            XCTAssertTrue(renderer.render("![blocked](\(source))").contains("src=\"\""), source)
+        }
+    }
+
+    func testLinksAllowWebMailAndDocumentAnchors() {
+        for destination in ["https://example.com", "mailto:reader@example.com", "#section"] {
+            XCTAssertTrue(renderer.render("[link](\(destination))").contains("href=\"\(destination)\""))
+        }
+        for destination in ["file:///tmp/private.txt", "custom-app:example", "//example.com", "neighbor.md"] {
+            XCTAssertTrue(renderer.render("[blocked](\(destination))").contains("href=\"\""), destination)
+        }
+    }
+
+    func testFullPageRestrictsRemoteResourcesAndPreservesLiteralTemplateMarkers() {
+        let html = renderer.renderFullPage("Code: `{{MERMAID_SCRIPT}}`")
+        XCTAssertTrue(html.contains("default-src 'none'; img-src file: data:"))
+        XCTAssertTrue(html.contains("<code>{{MERMAID_SCRIPT}}</code>"))
+        XCTAssertFalse(html.contains("nonce-{{SCRIPT_NONCE}}"))
     }
 
     func testDataURLBlocked() {

@@ -17,13 +17,15 @@ struct MarkdownRenderer {
     func renderFullPage(_ markdownText: String) -> String {
         let contentHTML = render(markdownText)
         let template = loadTemplate()
-        let script = contentHTML.contains("class=\"mermaid\"") ? mermaidScript() : ""
+        let nonce = UUID().uuidString
+        let script = contentHTML.contains("class=\"mermaid\"") ? mermaidScript(nonce: nonce) : ""
         return template
-            .replacingOccurrences(of: "{{CONTENT}}", with: contentHTML)
-            .replacingOccurrences(of: "{{MERMAID_SCRIPT}}", with: script)
+            .replacingOccurrences(of: "{{SCRIPT_NONCE}}", with: nonce)
             .replacingOccurrences(of: "{{PAGE_SIZE}}", with: pageFormat.cssPageSize)
             .replacingOccurrences(of: "{{PAGE_WIDTH}}", with: pageFormat.cssWidth)
             .replacingOccurrences(of: "{{PAGE_HEIGHT}}", with: pageFormat.cssHeight)
+            .replacingOccurrences(of: "{{MERMAID_SCRIPT}}", with: script)
+            .replacingOccurrences(of: "{{CONTENT}}", with: contentHTML)
     }
 
     private func loadTemplate() -> String {
@@ -33,6 +35,7 @@ struct MarkdownRenderer {
             return """
             <!DOCTYPE html>
             <html><head><meta charset="utf-8">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data:; style-src 'unsafe-inline'; script-src 'nonce-{{SCRIPT_NONCE}}'; base-uri 'none'; form-action 'none'">
             <style>@page{size:{{PAGE_SIZE}}}body{font-family:-apple-system,sans-serif;background:#e8e8e8;margin:0;padding:20px}.page{max-width:{{PAGE_WIDTH}};min-height:{{PAGE_HEIGHT}};margin:0 auto;padding:1in;background:white;box-shadow:0 2px 12px rgba(0,0,0,.08)}</style>
             </head><body><div class="page">{{CONTENT}}</div></body></html>
             """
@@ -40,7 +43,7 @@ struct MarkdownRenderer {
         return contents
     }
 
-    private func mermaidScript() -> String {
+    private func mermaidScript(nonce: String) -> String {
         guard let url = Bundle.module.url(forResource: "mermaid.min", withExtension: "js"),
               let runtime = try? String(contentsOf: url, encoding: .utf8)
         else {
@@ -48,10 +51,10 @@ struct MarkdownRenderer {
         }
         let safeRuntime = runtime.replacingOccurrences(of: "</script", with: "<\\/script")
         return """
-        <script>
+        <script nonce="\(nonce)">
         \(safeRuntime)
         </script>
-        <script>
+        <script nonce="\(nonce)">
             mermaid.initialize({
                 startOnLoad: false,
                 theme: 'default',
@@ -146,7 +149,7 @@ private struct HTMLGenerator {
             output += "<hr>\n"
 
         case let htmlBlock as HTMLBlock:
-            output += sanitizeHTML(htmlBlock.rawHTML)
+            output += renderRawHTML(htmlBlock.rawHTML)
 
         case let table as Table:
             renderTable(table)
@@ -181,13 +184,13 @@ private struct HTMLGenerator {
             output += "<code>\(escapeHTML(code.code))</code>"
 
         case let link as Link:
-            let href = sanitizeURL(link.destination ?? "")
+            let href = safeLink(link.destination ?? "")
             output += "<a href=\"\(escapeAttr(href))\">"
             renderInlineChildren(link)
             output += "</a>"
 
         case let image as Image:
-            let src = sanitizeURL(image.source ?? "")
+            let src = safeImage(image.source ?? "")
             let alt = escapeAttr(image.plainText)
             output += "<img src=\"\(escapeAttr(src))\" alt=\"\(alt)\">"
 
@@ -203,7 +206,7 @@ private struct HTMLGenerator {
             output += "</del>"
 
         case let inlineHTML as InlineHTML:
-            output += sanitizeHTML(inlineHTML.rawHTML)
+            output += renderRawHTML(inlineHTML.rawHTML)
 
         default:
             renderInlineChildren(markup)
@@ -243,31 +246,37 @@ private struct HTMLGenerator {
         escapeHTML(string)
     }
 
-    private func sanitizeHTML(_ html: String) -> String {
-        var result = html
-        let dangerousTags = ["script", "iframe", "object", "embed", "form", "input", "textarea", "button"]
-        for tag in dangerousTags {
-            let openPattern = "(?i)<\(tag)[^>]*>"
-            let closePattern = "(?i)</\(tag)>"
-            if let regex = try? NSRegularExpression(pattern: openPattern) {
-                result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
-            }
-            if let regex = try? NSRegularExpression(pattern: closePattern) {
-                result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
-            }
-        }
-        let onEventPattern = "(?i)\\s+on\\w+\\s*=\\s*[\"'][^\"']*[\"']"
-        if let regex = try? NSRegularExpression(pattern: onEventPattern) {
-            result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
-        }
-        return result
+    private func renderRawHTML(_ html: String) -> String {
+        let safeFormatting: Set<String> = [
+            "<br>", "<br/>", "<br />", "<hr>", "<hr/>", "<hr />",
+            "<kbd>", "</kbd>", "<sub>", "</sub>", "<sup>", "</sup>",
+            "<mark>", "</mark>", "<details>", "</details>", "<summary>", "</summary>",
+        ]
+        let normalized = html.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return safeFormatting.contains(normalized) ? normalized : escapeHTML(html)
     }
 
-    private func sanitizeURL(_ url: String) -> String {
-        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if trimmed.hasPrefix("javascript:") || trimmed.hasPrefix("data:text/html") || trimmed.hasPrefix("vbscript:") {
-            return ""
+    private func safeLink(_ destination: String) -> String {
+        let url = destination.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard url.rangeOfCharacter(from: .controlCharacters) == nil,
+              let parts = URLComponents(string: url) else { return "" }
+        if let scheme = parts.scheme?.lowercased() {
+            return ["http", "https", "mailto"].contains(scheme) ? url : ""
         }
+        return url.hasPrefix("#") ? url : ""
+    }
+
+    private func safeImage(_ source: String) -> String {
+        let url = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard url.rangeOfCharacter(from: .controlCharacters) == nil else { return "" }
+        let inlineFormats = ["png", "jpeg", "gif", "webp", "avif"]
+        if inlineFormats.contains(where: { url.lowercased().hasPrefix("data:image/\($0);base64,") }) {
+            return url
+        }
+        guard let parts = URLComponents(string: url),
+              parts.scheme == nil, parts.host == nil,
+              !parts.path.hasPrefix("/"), !parts.path.contains("\\"),
+              !parts.path.split(separator: "/").contains("..") else { return "" }
         return url
     }
 }

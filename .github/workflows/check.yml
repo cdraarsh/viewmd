@@ -1,0 +1,26 @@
+name: ViewMD checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  swift:
+    runs-on: macos-26
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ViewMD
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Show Swift toolchain
+        run: swift --version
+      - name: Run the Swift test suite
+        run: swift test --disable-automatic-resolution
+      - name: Build the release executable
+        run: swift build --configuration release --disable-automatic-resolution
